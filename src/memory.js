@@ -3,6 +3,7 @@ import { all, get, run, now, transaction } from "./db.js";
 import { generate, isTransientTransportError } from "./llm.js";
 import { cosineSimilarity, embedTexts, embeddingConfigured } from "./embeddings.js";
 import { activeEmbeddingProvider, activeProvider } from "./config.js";
+import { extractScriptCharacterIdentifiers } from "./character-identifiers.js";
 
 const text=value=>String(value||"").trim();
 const causalBridgeRules=`因果桥硬规则：直接造成后续系统激活或提示、能力触发、人物受伤、道具变化、危险升级或下一关键行动的动作，是必须保留的因果桥事件；即使很短，也不得因后续结果更显眼而略过。输出前反查每个系统、能力、受伤、道具或重要揭示事件的直接前因；前因出现在当前片段时必须单独提取。普通碰触、无结果动作和气氛不因此收录。`;
@@ -381,10 +382,10 @@ ${unit.text}`;
     for(let index=0;index<raw.length;index++){const position=sourcePosition(episode.script,raw[index].source_quote),scene=scenes.find(scene=>position.start>=scene.startLine&&position.start<=scene.endLine),sceneNo=scene?.sceneNo||raw[index].scene_no,timeText=normalizeEventTimeText(raw[index],scene),temporal=inferTemporalMetadata({...raw[index],time_text:timeText,_lineStart:position.start},scenes,previousMain);raw[index]={...raw[index],time_text:timeText,...temporal,scene_no:sceneNo,_sourceIndex:position.index,_lineStart:position.start,_lineEnd:position.end};if(["main","parallel"].includes(temporal.timeline_type))previousMain=raw[index];}
   }
   const initialNames=new Set(all("SELECT canonical_name FROM memory_entities WHERE project_id=@pid AND kind='character' AND active=1",{pid:project.id}).map(item=>item.canonical_name));
-  let lockedCharacterIdentifiers=[];
-  try{lockedCharacterIdentifiers=JSON.parse(episode.character_identifiers_json||"[]");}catch{}
+  const lockedCharacterIdentifiers=extractScriptCharacterIdentifiers(episode.script);
   const genericCharacterIdentifier=/^(?:中年男人|中年女人|男人|女人|司机|医生|护士|街痞|混混|灰色背影|神秘人|路人|保安|老板|珠宝店老板|系统音)$/;
-  const stableCharacterIdentifiers=[...new Set(lockedCharacterIdentifiers.map(text).filter(name=>name&&!genericCharacterIdentifier.test(name)&&!initialNames.has(name)&&new RegExp(`(?:^|\\n)${name.replace(/[.*+?^${}()|[\\]\\]/g,"\\$&")}[：:]`,"m").test(episode.script)))];
+  const modelCharacterIdentifiers=[...new Set(lockedCharacterIdentifiers.map(text).filter(name=>name&&!initialNames.has(name)))];
+  const stableCharacterIdentifiers=modelCharacterIdentifiers.filter(name=>!genericCharacterIdentifier.test(name));
   const priorRelationships=all("SELECT person_a,person_b,current_state,latest_episode FROM memory_relationships WHERE project_id=@pid",{pid:project.id}),priorGolden=all("SELECT canonical_name,kind,owner,fixed_rules,current_state,latest_episode FROM memory_golden_fingers WHERE project_id=@pid AND active=1",{pid:project.id}),priorAbilities=all("SELECT golden_name,canonical_name,owner,description,status,conditions,replaces_ability,latest_episode FROM memory_golden_abilities WHERE project_id=@pid AND active=1",{pid:project.id}),priorProps=all("SELECT canonical_name,kind,significance,current_holder,current_location,origin_text,current_state,latest_episode FROM memory_important_props WHERE project_id=@pid AND active=1",{pid:project.id}),priorResources=all("SELECT owner,canonical_name,kind,amount_text,unit,availability,current_state,latest_episode FROM memory_resources WHERE project_id=@pid AND active=1",{pid:project.id});
   const dimensionPrompt=`你是长篇短剧记忆库的分类提炼员。唯一事实来源是下面本集最终剧本。只提炼人物关系变化、剧情中新出现的实名次要人物、主角金手指及变化、重要道具及变化、资源账本及变化。
 
@@ -398,8 +399,8 @@ ${unit.text}`;
 
 【实名次要人物】
 - 只提取剧本人物标识或说话人中有稳定姓名、且不在03初始人设名单的人。
-- “中年男人、司机、灰色背影、街痞、医生、珠宝店老板”等泛称、职业或临时称呼不建档；“王叔”这类已锁定并实际作为说话人标识的稳定称呼可以建档。
-- 下方“本集锁定人物标识”中出现并在剧本里实际说话的名字，除03初始人物外必须逐一建档，不得漏掉。
+- 剧本中实际作为“人物标识：台词”说过话的称呼均可建档，包括“中年男人、司机、医生、护士、灰色背影、神秘人”等暂未实名人物；必须沿用剧本当前称呼，不得擅自取名或补造身份。
+- 下方“本集说话人物标识”均由程序从最终剧本直接扫描；除03初始人物外应逐一判断并提炼，不得因为没有实名而漏掉。系统音、广播、旁白等非人物声音已由程序排除。
 - 精确人物标识默认代表不同人物。即使同姓、年龄或身份描述相近，也不得把“王叔”与“王志远”等两个标识合并；只有剧本明确说明二者是同一人的别名时才能归一。
 - identity只写能够跨场次继续成立的身份、职业、组织归属或与主要人物的稳定基础关系；traits只写剧本以多处行为明确证明、能够跨场次延续的稳定处事特征。宁可留空，也不把单次行为概括成人设。
 - 严禁写人物在某一刻的位置、姿势、外貌、情绪、正在进行的动作、临时任务或剧情局面。例如“蹲在巷口抽烟盯梢方野”属于剧情事件，不属于人物档案；不得写入identity或traits。
@@ -439,8 +440,8 @@ ${unit.text}`;
 【03初始人设姓名（不建次要人物档案）】
 ${JSON.stringify([...initialNames])}
 
-【本集锁定人物标识（稳定说话人候选）】
-${JSON.stringify(stableCharacterIdentifiers)}
+【本集说话人物标识（程序扫描候选）】
+${JSON.stringify(modelCharacterIdentifiers)}
 
 【提炼前当前关系快照】
 ${JSON.stringify(priorRelationships,null,2)}
@@ -464,7 +465,7 @@ ${JSON.stringify(raw.map(item=>({order:item.order,summary:item.summary,time_text
 ${episode.script}`;
   const dimensionResult=await postGenerate({stage:"memory_dimensions",project,prompt:dimensionPrompt,schema:dimensionSchema,extra:{episode},signal},"剧情维度提炼");
   const genericName=genericCharacterIdentifier;
-  const dimension={relationships:(dimensionResult.output?.relationships||[]).filter(item=>text(item.person_a)&&text(item.person_b)&&text(item.summary)&&text(item.person_a)!==text(item.person_b)&&text(episode.script).includes(text(item.source_quote))),secondaryCharacters:(dimensionResult.output?.secondary_characters||[]).filter(item=>text(item.name)&&!genericName.test(text(item.name))&&!initialNames.has(text(item.name))&&text(episode.script).includes(text(item.source_quote))),goldenFingers:(dimensionResult.output?.golden_fingers||[]).filter(item=>text(item.name)&&text(item.owner)&&text(episode.script).includes(text(item.source_quote))),goldenAbilities:(dimensionResult.output?.golden_abilities||[]).filter(item=>text(item.golden_name)&&text(item.ability_name)&&text(item.owner)&&text(item.description)&&text(episode.script).includes(text(item.source_quote))),importantProps:(dimensionResult.output?.important_props||[]).filter(item=>text(item.name)&&text(item.significance)&&text(episode.script).includes(text(item.source_quote))),resources:(dimensionResult.output?.resources||[]).filter(item=>text(item.owner)&&text(item.name)&&text(episode.script).includes(text(item.source_quote)))};
+  const dimension={relationships:(dimensionResult.output?.relationships||[]).filter(item=>text(item.person_a)&&text(item.person_b)&&text(item.summary)&&text(item.person_a)!==text(item.person_b)&&text(episode.script).includes(text(item.source_quote))),secondaryCharacters:(dimensionResult.output?.secondary_characters||[]).filter(item=>text(item.name)&&modelCharacterIdentifiers.includes(text(item.name))&&!initialNames.has(text(item.name))&&text(episode.script).includes(text(item.source_quote))),goldenFingers:(dimensionResult.output?.golden_fingers||[]).filter(item=>text(item.name)&&text(item.owner)&&text(episode.script).includes(text(item.source_quote))),goldenAbilities:(dimensionResult.output?.golden_abilities||[]).filter(item=>text(item.golden_name)&&text(item.ability_name)&&text(item.owner)&&text(item.description)&&text(episode.script).includes(text(item.source_quote))),importantProps:(dimensionResult.output?.important_props||[]).filter(item=>text(item.name)&&text(item.significance)&&text(episode.script).includes(text(item.source_quote))),resources:(dimensionResult.output?.resources||[]).filter(item=>text(item.owner)&&text(item.name)&&text(episode.script).includes(text(item.source_quote)))};
   const knownSceneNames=[...new Set([...initialNames,...stableCharacterIdentifiers])].filter(Boolean);
   const sceneForQuote=quote=>{const position=sourcePosition(episode.script,quote);return scenes.find(scene=>position.start>=scene.startLine&&position.start<=scene.endLine)||null;};
   const normalizeGenericPropHolder=item=>{

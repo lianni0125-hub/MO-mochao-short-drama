@@ -29,7 +29,13 @@ New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
 $archive = Join-Path $outputDir $assetName
 if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Force }
 Compress-Archive -Path $payloadDir -DestinationPath $archive -CompressionLevel Optimal
-$hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+$stream = [IO.File]::OpenRead($archive)
+try {
+  $sha256 = [Security.Cryptography.SHA256]::Create()
+  try { $hash = ([BitConverter]::ToString($sha256.ComputeHash($stream))).Replace('-', '').ToLowerInvariant() }
+  finally { $sha256.Dispose() }
+}
+finally { $stream.Dispose() }
 Set-Content -LiteralPath "$archive.sha256" -Value "$hash  $assetName" -Encoding ASCII
 Remove-Item -LiteralPath $workDir -Recurse -Force
 Write-Output $archive

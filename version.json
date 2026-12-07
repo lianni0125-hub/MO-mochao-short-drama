@@ -1,12 +1,15 @@
 {
-  "version": "1.4.1",
-  "title": "长剧情关系建链修复",
-  "publishedAt": "2026-09-12",
+  "version": "1.5.0",
+  "title": "人物连续性与兼容性更新",
+  "publishedAt": "2026-12-07",
   "notes": [
-    "将剧情关系建链的输出上限由 2500 提升至 8000 tokens",
-    "降低长章节或事件密集章节在关系建链阶段被截断的概率",
-    "事件提炼、战斗簇和既有入库逻辑保持不变"
+    "新增 01 项目编辑入口，可安全修改初始内容与目标集数",
+    "完善主要人物首次出场、与主角关系及外国译名简称识别",
+    "增强小说单集连续性、上一章待承接逻辑与潜在线索传递",
+    "优化次要人物识别、小说表达及 API 故障暂停体验",
+    "新增系统代理自动适配，改善 VPN 与代理环境下的接口连接",
+    "修复百度千帆 bge-large-zh 单批最多 16 条文本的限制；感谢 @duxin0618 提交问题与修复思路"
   ],
-  "portableAsset": "MO-mochao-Windows-v1.4.1.zip",
+  "portableAsset": "MO-mochao-Windows-v1.5.0.zip",
   "url": "https://github.com/lianni0125-hub/MO-mochao-short-drama"
 }

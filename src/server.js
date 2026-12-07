@@ -10,6 +10,8 @@ if (fs.existsSync(envPath)) {
     if (match && !process.env[match[1].trim()]) process.env[match[1].trim()] = match[2].trim();
   }
 }
+const { installNetworkFetch } = await import("./network.js");
+installNetworkFetch();
 const { app } = await import("./app.js");
 const { config } = await import("./config.js");
 const { resumeJobs } = await import("./jobs.js");

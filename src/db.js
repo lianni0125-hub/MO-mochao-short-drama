@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS episodes (
   episode_no INTEGER NOT NULL, title TEXT DEFAULT '', summary TEXT DEFAULT '', purpose TEXT DEFAULT '',
   start_state TEXT DEFAULT '', end_state TEXT DEFAULT '', required_plot TEXT DEFAULT '',
   must_reveal TEXT DEFAULT '', must_not_reveal TEXT DEFAULT '', rhythm TEXT DEFAULT '', emotion TEXT DEFAULT '',
-  card_relation TEXT DEFAULT '', first_appearance_characters TEXT DEFAULT '', novel TEXT DEFAULT '', novel_summary TEXT DEFAULT '', episode_plan TEXT DEFAULT '', character_identifiers_json TEXT DEFAULT '[]', script TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'planned',
+  card_relation TEXT DEFAULT '', first_appearance_characters TEXT DEFAULT '', main_character_relationships_json TEXT DEFAULT '[]', novel TEXT DEFAULT '', novel_summary TEXT DEFAULT '', episode_plan TEXT DEFAULT '', character_identifiers_json TEXT DEFAULT '[]', script TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'planned',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE,
   UNIQUE(project_id, episode_no)
@@ -343,6 +343,8 @@ try { db.exec("ALTER TABLE episodes ADD COLUMN novel_summary TEXT DEFAULT ''"); 
 try { db.exec("ALTER TABLE episodes ADD COLUMN episode_plan TEXT DEFAULT ''"); } catch {}
 try { db.exec("ALTER TABLE episodes ADD COLUMN character_identifiers_json TEXT DEFAULT '[]'"); } catch {}
 try { db.exec("ALTER TABLE episodes ADD COLUMN first_appearance_characters TEXT DEFAULT ''"); } catch {}
+try { db.exec("ALTER TABLE episodes ADD COLUMN main_character_relationships_json TEXT DEFAULT '[]'"); } catch {}
+try { db.exec("ALTER TABLE memory_entities ADD COLUMN initial_relation TEXT NOT NULL DEFAULT ''"); } catch {}
 db.exec("UPDATE templates SET project_id=NULL WHERE project_id IS NOT NULL");
 try { db.exec("ALTER TABLE jobs ADD COLUMN elapsed_ms INTEGER NOT NULL DEFAULT 0"); } catch {}
 try { db.exec("ALTER TABLE jobs ADD COLUMN attempt_started_at TEXT"); } catch {}

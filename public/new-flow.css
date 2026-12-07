@@ -56,6 +56,7 @@
 .panel-action-stack .action-row button { min-height:42px; }
 .partial-regenerate { grid-column:2; justify-self:center; display:flex; align-items:center; justify-content:center; width:88%; min-height:40px; padding:9px 10px; border-radius:10px; font-size:12px; line-height:1; text-align:center; white-space:nowrap; background:#faf7f2; }
 .partial-regenerate:hover { border-color:#c9bdb0; background:#fff; color:var(--red); }
+#editProjectSeed.partial-regenerate { width:68%; min-height:34px; padding:7px 10px; }
 .context-tabs { grid-template-columns:repeat(3,1fr); }
 .task-list-toolbar { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; }
 .task-list-toolbar div { display:grid; gap:2px; }
@@ -157,6 +158,8 @@
 .delete-project { position:absolute; right:7px; top:6px; width:24px; height:24px; padding:0; border:0; border-radius:50%; background:transparent; color:#e36b5d; font-size:18px; line-height:24px; opacity:0; cursor:pointer; }
 .project-item:hover .delete-project,.delete-project:focus-visible { opacity:1; }
 .delete-project:hover { background:#49302c; color:#fff; }
+.project-context-menu{position:fixed;z-index:2000;min-width:78px;padding:5px;border:1px solid rgba(183,53,43,.25);border-radius:8px;background:rgba(255,250,248,.97);box-shadow:0 8px 24px rgba(61,31,27,.18);backdrop-filter:blur(10px)}
+.project-context-menu button{width:100%;border:0;border-radius:5px;background:transparent;color:#c8382c;padding:7px 13px;text-align:left;font-size:13px;cursor:pointer}.project-context-menu button:hover{background:#c8382c;color:#fff}
 .side-footer { display:grid; grid-template-columns:minmax(0,1fr) 74px; grid-template-rows:auto auto; align-items:center; column-gap:6px; row-gap:9px; }
 .side-footer .model-status { grid-column:1; grid-row:1 / 3; width:100%; min-width:0; text-align:left; font-size:10px; line-height:1.3; }
 .model-status { min-width:0; display:flex; align-items:center; }

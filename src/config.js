@@ -11,6 +11,8 @@ export const config = {
   uploadsDir: path.join(dataDir, "uploads"),
   exportsDir: path.join(dataDir, "exports"),
   publicDir: path.join(root, "public"),
+  networkProxyMode: process.env.NETWORK_PROXY_MODE || "auto",
+  networkProxyUrl: process.env.NETWORK_PROXY_URL || "",
   port: Number(process.env.PORT || 6008),
   host: process.env.HOST || "0.0.0.0",
   llmProvider: process.env.LLM_PROVIDER === "qwen" ? "custom" : process.env.LLM_PROVIDER || (process.env.OPENAI_API_KEY ? "openai" : "mock"),

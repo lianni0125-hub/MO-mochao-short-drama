@@ -16,9 +16,11 @@ import { canonicalTemplateId, listTemplates, templateContext, templateWritingGui
 import { builtinTemplateById } from "./builtin-templates.js";
 import { createWorkspaceBackup, restoreWorkspaceBackup, validateWorkspaceBackup } from "./backup.js";
 import { memorySnapshot } from "./memory.js";
+import { configureNetworkProxy, networkStatus } from "./network.js";
 import { embeddingConfigured, testEmbeddingConnection } from "./embeddings.js";
 import { detectInstallMode, preparePortableUpdate } from "./updater.js";
 import { generateImage } from "./image-generation.js";
+import { extractScriptCharacterIdentifiers } from "./character-identifiers.js";
 
 const upload = multer({ dest: config.uploadsDir, limits: { fileSize: 30 * 1024 * 1024 } });
 const backupUpload=multer({dest:config.uploadsDir,limits:{fileSize:250*1024*1024}});
@@ -135,8 +137,14 @@ app.get("/api/settings/llm", (_req, res) => res.json({
   embedding:(()=>{const p=activeEmbeddingProvider();return {provider:p.id,baseUrl:p.baseUrl,model:p.model,groupId:p.groupId||"",apiKeyConfigured:Boolean(p.apiKey),apiKeyHint:p.apiKey?`••••••••${p.apiKey.slice(-4)}`:""}})(),
   embeddingProviders:Object.entries(embeddingProviderDefaults).map(([id,p])=>{const key=config.embeddingProviderKeys?.[id]||"";return {id,label:p.label,baseUrl:p.baseUrl,model:p.model,needsGroupId:id==="minimax",groupId:id==="minimax"?config.embeddingGroupId||"":"",apiKeyConfigured:Boolean(key),apiKeyHint:key?`••••••••${key.slice(-4)}`:""};}),
   image:(()=>{const p=activeImageProvider();return {provider:p.id,baseUrl:p.baseUrl,model:p.model,apiKeyConfigured:Boolean(p.apiKey),apiKeyHint:p.apiKey?`••••••••${p.apiKey.slice(-4)}`:""}})(),
-  imageProviders:Object.entries(imageProviderDefaults).map(([id,p])=>{const key=config.imageProviderKeys?.[id]||"";return {id,label:p.label,baseUrl:p.baseUrl,model:p.model,apiKeyConfigured:Boolean(key),apiKeyHint:key?`••••••••${key.slice(-4)}`:""};})
+  imageProviders:Object.entries(imageProviderDefaults).map(([id,p])=>{const key=config.imageProviderKeys?.[id]||"";return {id,label:p.label,baseUrl:p.baseUrl,model:p.model,apiKeyConfigured:Boolean(key),apiKeyHint:key?`••••••••${key.slice(-4)}`:""};}),
+  networkProxy:networkStatus()
 }));
+app.put("/api/settings/proxy",(req,res)=>{try{
+  const status=configureNetworkProxy({mode:req.body?.mode,url:req.body?.url});
+  const envPath=path.join(config.root,".env"),existing=fs.existsSync(envPath)?fs.readFileSync(envPath,"utf8").split(/\r?\n/):[],values=new Map(existing.filter(Boolean).map(line=>{const i=line.indexOf("=");return i>0?[line.slice(0,i),line.slice(i+1)]:[line,""];}));
+  values.set("NETWORK_PROXY_MODE",status.mode);values.set("NETWORK_PROXY_URL",status.url||"");fs.writeFileSync(envPath,[...values].map(([k,v])=>`${k}=${v}`).join("\n")+"\n",{encoding:"utf8",mode:0o600});config.networkProxyMode=status.mode;config.networkProxyUrl=status.url;res.json(status);
+}catch(error){res.status(400).json({error:error.message||String(error)})}});
 app.put("/api/settings/llm", (req, res) => {
   const provider = providerDefaults[req.body.provider] ? req.body.provider : "custom";
   const preset = providerDefaults[provider];
@@ -324,7 +332,7 @@ app.post("/api/projects/:id/jobs/:jobId/retry",requireProject,(req,res)=>{try{
   const formalTypes=new Set(["full_book","episode","episode_novel","episode_arrangement","episode_script","episode_state_extract","memory_rebuild"]),vectorTypes=new Set(["full_book","episode","episode_novel","episode_script","episode_state_extract","memory_rebuild"]);
   if(formalTypes.has(old.type)&&activeProvider().id==="mock"&&!mockWorkflowsAllowed())return res.status(428).json({error:"离线界面演示不能继续正式写作或故事记忆任务，请先配置正文生成 API。",code:"REAL_LLM_REQUIRED"});
   if(vectorTypes.has(old.type)&&activeEmbeddingProvider().id==="mock"&&!mockWorkflowsAllowed())return res.status(428).json({error:"离线向量测试不能继续正式写作或故事记忆任务，请先配置真实 Embedding API。",code:"REAL_EMBEDDING_REQUIRED"});
-  if(["full_book","episode","episode_script"].includes(old.type)||(old.type==="stage"&&old.target==="outline"))return res.status(202).json({mode:"继续",job:continueJob(req.project.id,old.id),from_job_id:old.id,same_job:true});
+  if(["full_book","episode","episode_script","memory_rebuild"].includes(old.type)||(old.type==="stage"&&old.target==="outline"))return res.status(202).json({mode:"继续",job:continueJob(req.project.id,old.id),from_job_id:old.id,same_job:true});
   let type=old.type,target=old.target,mode="重试";
   if(type==="连锁重生成必须发生"){
     const next=Number(old.target)+Number(old.progress||0),last=get("SELECT MAX(episode_no) last FROM episodes WHERE project_id=@id",{id:req.project.id})?.last||0;
@@ -442,15 +450,16 @@ app.put("/api/projects/:id/episodes", requireProject, (req, res) => {
   const invalid=items.find(item=>!existing.has(Number(item.episode_no)));
   if(invalid)return res.status(404).json({error:`EP${String(invalid.episode_no).padStart(2,"0")} 不存在`});
   for(const item of items){
-    run("UPDATE episodes SET novel_summary=CASE WHEN novel<>@novel THEN '' ELSE novel_summary END,novel=@novel,episode_plan=@episode_plan,script=@script,updated_at=@time WHERE project_id=@pid AND episode_no=@no",{
-      novel:String(item.novel??""),episode_plan:String(item.episode_plan??""),script:String(item.script??""),time:now(),pid:req.project.id,no:Number(item.episode_no)
+    const script=String(item.script??"");
+    run("UPDATE episodes SET novel_summary=CASE WHEN novel<>@novel THEN '' ELSE novel_summary END,novel=@novel,episode_plan=@episode_plan,script=@script,character_identifiers_json=@identifiers,updated_at=@time WHERE project_id=@pid AND episode_no=@no",{
+      novel:String(item.novel??""),episode_plan:String(item.episode_plan??""),script,identifiers:JSON.stringify(extractScriptCharacterIdentifiers(script)),time:now(),pid:req.project.id,no:Number(item.episode_no)
     });
   }
   res.json({saved:items.length});
 });
 
 app.put("/api/projects/:id/episodes/:no", requireProject, (req, res) => {
-  const allowed = ["title","summary","scene_treatment","hook","purpose","start_state","end_state","required_plot","must_reveal","must_not_reveal","rhythm","emotion","card_relation","first_appearance_characters","novel","episode_plan","script","status"];
+  const allowed = ["title","summary","scene_treatment","hook","purpose","start_state","end_state","required_plot","must_reveal","must_not_reveal","rhythm","emotion","card_relation","first_appearance_characters","main_character_relationships_json","novel","episode_plan","script","status"];
   const current = get("SELECT * FROM episodes WHERE project_id=@pid AND episode_no=@no", { pid: req.project.id, no: Number(req.params.no) });
   if (!current) return res.status(404).json({ error: "该集不存在，请先生成逐集框架" });
   if("first_appearance_characters" in req.body){
@@ -458,8 +467,15 @@ app.put("/api/projects/:id/episodes/:no", requireProject, (req, res) => {
     if(invalid.length)return res.status(400).json({error:`首次出场人物不在03主要人物中：${invalid.join("、")}`});
     req.body.first_appearance_characters=names.join("；")||"无";
   }
+  if("main_character_relationships_json" in req.body){
+    const characters=characterArtifactContent(req.project.id)?.characters||[],protagonist=resolveProtagonist(characters).name,allowedNames=new Set(characters.map(item=>String(item.name||"").trim()).filter(name=>name&&name!==protagonist));let parsed=[];
+    try{parsed=Array.isArray(req.body.main_character_relationships_json)?req.body.main_character_relationships_json:JSON.parse(String(req.body.main_character_relationships_json||"[]"));}catch{return res.status(400).json({error:"主要人物初始关系格式无效"});}
+    const seen=new Set();parsed=parsed.filter(item=>{const name=String(item?.character_name||"").trim(),relation=String(item?.relationship_to_protagonist||"").trim();if(!allowedNames.has(name)||!relation||seen.has(name))return false;seen.add(name);return true;}).map(item=>({character_name:String(item.character_name).trim(),relationship_to_protagonist:String(item.relationship_to_protagonist).trim()}));req.body.main_character_relationships_json=JSON.stringify(parsed);
+    for(const item of parsed)run("UPDATE memory_entities SET initial_relation=@relation,updated_at=@time WHERE project_id=@pid AND kind='character' AND canonical_name=@name",{relation:item.relationship_to_protagonist,time:now(),pid:req.project.id,name:item.character_name});
+  }
   const merged = { ...current, ...Object.fromEntries(allowed.filter(k => k in req.body).map(k => [k, req.body[k]])) };
   run(`UPDATE episodes SET ${allowed.map(k => `${k}=@${k}`).join(",")},updated_at=@time WHERE id=@id`, { ...Object.fromEntries(allowed.map(k => [k, merged[k] ?? ""])), time: now(), id: current.id });
+  if("script" in req.body)run("UPDATE episodes SET character_identifiers_json=@identifiers WHERE id=@id",{identifiers:JSON.stringify(extractScriptCharacterIdentifiers(req.body.script)),id:current.id});
   if("novel" in req.body&&String(req.body.novel??"")!==String(current.novel||""))run("UPDATE episodes SET novel_summary='' WHERE id=@id",{id:current.id});
   res.json(get("SELECT * FROM episodes WHERE id=@id", { id: current.id }));
 });

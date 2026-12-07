@@ -15,7 +15,7 @@ const schemas = {
   expectations: {type:"object",additionalProperties:true},
   characters: {type:"object",additionalProperties:true},
   skeleton: objectSchema({ main_plot:string, core_conflict:string, key_secrets:stringArray, ending:string, cards:{type:"array",items:{type:"object",additionalProperties:true}}, phases:stringArray }),
-  outline: objectSchema({ episodes:{type:"array",items:objectSchema({ episode_no:{type:"integer"},title:string,summary:string,hook:string,purpose:string,start_state:string,end_state:string,required_plot:string,must_reveal:string,must_not_reveal:string,rhythm:string,emotion:string,card_relation:string,first_appearance_characters:string })} }),
+  outline: objectSchema({ episodes:{type:"array",items:objectSchema({ episode_no:{type:"integer"},title:string,summary:string,hook:string,purpose:string,start_state:string,end_state:string,required_plot:string,must_reveal:string,must_not_reveal:string,rhythm:string,emotion:string,card_relation:string,first_appearance_characters:string,main_character_relationships:{type:"array",items:objectSchema({character_name:string,relationship_to_protagonist:string})} })} }),
   state_update: objectSchema({items:{type:"array",items:objectSchema({category:{type:"string",enum:["fact","knowledge","relationship","capability","system","character","prop","unresolved"]},subject:string,value:string,status:{type:"string",enum:["active","resolved","replaced"]}})}}),
   quality: objectSchema({passed:{type:"boolean"},issues:{type:"array",items:objectSchema({severity:string,category:string,message:string})},suggestions:stringArray})
   ,scene_treatment: objectSchema({scene_treatment:string})
@@ -44,6 +44,10 @@ export function splitNovelLongParagraphs(value,limit=100){
     return sentences.length>1?sentences.join("\n\n"):paragraph;
   }).filter(Boolean).join("\n\n");
 }
+export function narrativeNotButIssues(value){
+  const narration=String(value||"").replace(/「[\s\S]*?」/g,"");
+  return [...narration.matchAll(/不是[^。！？；\n]{0,80}?而是[^。！？；\n]{0,80}/g)].map(match=>match[0].trim()).filter(Boolean);
+}
 const novelNarration=value=>String(value||"").replace(/「[^」]*」/gs,"");
 export function novelPerspectiveIssue(value,narrativePerson="first"){
   const narration=novelNarration(value).replace(/自我|忘我|无我/g,"");
@@ -54,11 +58,14 @@ export function novelPerspectiveIssue(value,narrativePerson="first"){
   return /我/.test(narration)?"":"小说锁定为第一人称，但叙述正文没有使用“我”作为主角叙述视角";
 }
 export const stripNovelRevisionHeading=value=>String(value||"").replace(/^\s{0,3}#{1,6}\s*修订后正文\s*(?:\r?\n|$)/i,"").trim();
-const normalizeNovelText=value=>stripNovelRevisionHeading(String(value||"")
+export const normalizeNovelEpisodeReferences=value=>String(value||"")
+  .replace(/上一集/g,"之前")
+  .replace(/第\s*(?:\d+|[零〇一二两三四五六七八九十百千万]+)\s*集/g,"之前");
+const normalizeNovelText=value=>normalizeNovelEpisodeReferences(stripNovelRevisionHeading(String(value||"")
   .replace(/“([^”\n]+)”/g,"「$1」")
   .replace(/"([^"\n]+)"/g,"「$1」")
   .replace(/[（）()]/g,"")
-  .trim());
+  .trim()));
 
 function splitScreenplayCrowdedLines(lines){
   const labelPattern=/(?:^|(?<=[。！？!?；;\s]))\s*([\p{Script=Han}A-Za-z0-9·]{1,20}(?:\s+V\.O\.|\s+OS)?：)/gu;
@@ -606,20 +613,21 @@ export function validatePlainOutput(stage,output,extra={}){
     const labelledSpeech=(text.match(/(?:说|问)\s*[：:]\s*「/g)||[]).length;
     // “人物+真实动作：「台词」”是 Skill 允许的小说格式，不能误判为人物名冒号。
     if(labelledSpeech>=5)return `小说反复使用了刻板的“说/问：台词”格式（共 ${labelledSpeech} 处）`;
+    const notButIssues=narrativeNotButIssues(text);if(notButIssues.length>1)return `小说叙述反复使用“不是……而是……”替人物解释情绪、动机或意义（共 ${notButIssues.length} 处）：${notButIssues.slice(0,8).map(item=>`“${item}”`).join("；")}`;
     const descriptionIssues=novelDescriptionIssues(text);if(descriptionIssues.length)return `小说段落超过100个汉字：${descriptionIssues.slice(0,12).map(item=>`第${item.paragraph}段${item.count}字“${item.text.slice(0,110)}”`).join("；")}`;
     const knowledgeIssue=unauthorizedGoldenKnowledgeIssue(text,extra,stage);if(knowledgeIssue)return knowledgeIssue;
     const premature=prematureNovelAppearance(text,extra.forbiddenAppearanceCharacters||[]);
     if(premature)return `主要人物“${premature}”尚未到规划的首次出场集，却已在本集现场行动或说话`;
   }
   if(stage==="episode_novel_summary"){
-    const required=["关键事件：","人物与状态：","精确锚点：","结尾局面："];
+    const required=["关键事件：","人物与状态：","待承接逻辑：","潜在线索：","结尾局面："];
     const missing=required.filter(label=>!text.split(/\r?\n/).some(line=>line.trim().startsWith(label)));
     if(missing.length)return `小说连续性概要缺少固定字段：${missing.join("、")}`;
     if(count<100||count>600)return `小说连续性概要有效字符 ${count}，应保持在 100–600 字`;
-    const anchorLine=text.split(/\r?\n/).find(line=>line.trim().startsWith("精确锚点："))||"",anchorSource=String(extra.continuityAnchorSource||"");
-    const explicitTokens=anchorLine.match(/(?:上上周|上周|本周|下周|前天|昨天|今天|明天|后天|大后天|次日|翌日|前年|去年|今年|明年|后年|\d+(?:\.\d+)?%?|[一二两三四五六七八九十百千万]+(?:分钟|小时|天|日|周|个月|月|年)(?:前|后|内)?)/g)||[];
+    const anchorSource=String(extra.continuityAnchorSource||"");
+    const explicitTokens=text.match(/(?:上上周|上周|本周|下周|前天|昨天|今天|明天|后天|大后天|次日|翌日|前年|去年|今年|明年|后年|\d+(?:\.\d+)?%?|[一二两三四五六七八九十百千万]+(?:分钟|小时|天|日|周|个月|月|年)(?:前|后|内)?)/g)||[];
     const unsupported=[...new Set(explicitTokens.filter(token=>!anchorSource.includes(token)))];
-    if(unsupported.length)return `小说连续性概要的精确锚点擅自增加了最终事件账本不支持的时间或数值：${unsupported.join("、")}`;
+    if(unsupported.length)return `小说连续性概要擅自增加了最终事件账本不支持的时间或数值：${unsupported.join("、")}`;
   }
   if(stage==="episode_arrangement"){
     const issues=episodeArrangementValidationIssues(text);if(issues.global.length)return issues.global.join("；");if(issues.local.length)return issues.local.join("；");
@@ -662,6 +670,7 @@ function repairInstruction(stage,error,extra={}){
   if(stage==="episode"&&/(?:不可拍摄|心理判断|作者解释|作者交代|矛盾摘要|无效迟疑|内心独白错误|动作段转述|Skill禁止|环境|感官|套路描写|非主角使用V\.O|主角V\.O\.替其他人物)/.test(reason))return `错误：${reason}。只修命中的违规句，不重写其他内容。具体修法：一，“在心里说、心中默念、内心说道”等不是动作；删除动作说明，只在人物确为主角且紧随其后有观众必须知道的主角自身认知、疑问或选择时，把该信息改成一句“主角名 V.O.：台词”。二，“某人看了主角一眼，那眼神的意思是：你敢……/你要是……/否则……”属于旁白脑补他人未说出口的意图，整段及其脑补内容直接删除；不得改成主角V.O.，也不得新增为对方现场对白。只有待修改全文中本来就明确说出口的内容，才保留为人物对白。三，“心里一凛/心中一凛”本身直接删除，不得写成“主角 V.O.：我心里一凛”；若后续必要认知属于主角，可只把认知改成一句主角V.O.；若人物不是主角，禁止使用V.O.，必要内容改为该人物现场对白或改变局面的可见动作，否则删除。四，任何非主角V.O./OS都改为其现场对白、可见动作或删除，不能转交给主角；主角V.O.也不能替他人复述或脑补台词。五，“得像……”及其他比喻直接删除，不用新比喻替换；“以为、知道、觉得、意识到、看起来像”等判断，删掉不影响事件就删除，必要时优先外化。六，期限、余额、医院需求和场外处境不能作为动作旁白交代；只有原本明确说出口的语言才能从动作转述改成现场对白；无效迟疑、环境和感官渲染直接删除。不得改动事件顺序、人物、已有合格对白和钩子，不得新增情节。只输出修订后的完整剧本。`;
   if(stage==="episode_novel"&&/双引号/.test(reason))return `上一版剧情、篇幅和事件链均保留，只修正小说对白标点：把所有英文双引号及中文弯双引号中的台词改为成对的「台词」，非对白处用于强调的双引号直接删除。不得改写台词内容、事件、人物和钩子。完成后确认正文只用「」表示对白。只输出修订后的完整小说。`;
   if(stage==="episode_novel"&&/人物名冒号|剧本式.*冒号/.test(reason))return `上一版剧情、篇幅和事件链均保留，只修正小说对白格式：去掉“人物名：”或“说/问：”标签，把台词自然嵌入当前锁定的人称叙述并统一使用「」。不得改变叙事人称，不得改写事件、删减对白、增加支线或改变钩子。只输出修订后的完整小说。`;
+  if(stage==="episode_novel"&&/不是……而是/.test(reason))return `上一版只需修正错误提示列出的全部“不是……而是……”叙述句，其他内容逐字保留。不得换成“并非……而是”“不是……只是”等同类先否定再解释的句式。人物的真实判断应通过已有动作选择、观察重点、对白反应或现实后果自然成立；无需展开时直接陈述事实，不要先否定一个正文未曾建立的误解。不得改动人物对白中的自然对比句，不得改变事件、人物认知、因果、篇幅和钩子。只输出修订后的完整小说。`;
   if(stage==="episode_novel"&&/小说段落超过100个汉字/.test(reason))return `上一版经程序按完整句安全分段后，以下段落仍超过100个汉字：${reason}。只修正列出的超长单句或不可直接分割段，每段全部汉字合计必须不超过100个。按自然语义和戏剧节拍拆分，保留完整的观察、推理、对白目的与情绪变化；删除的只能是重复解释和无功能装饰。不得删除事件、对手手段、现实后果、人物感受、对白攻防、反扑、选择和钩子，也不得改变顺序、因果、人物认知或说话目的。不得把同一句话、同一个动作或同一信息机械切成残句。完成后逐段重新统计，只输出修订后的完整小说。`;
   if(/括号/.test(reason))return `上一版只因括号不合格：${reason}。只处理“（”“）”“(”“)”四种字符，保持事件、顺序、人物、对白、篇幅和钩子不变。若是“人物（动作）：「台词」”，改成“人物完成动作：「台词」”；其他括号内信息必要就直接融入所在句，不必要就删除。完成后逐字搜索这四种字符，确认数量全部为零。禁止重新构思、扩写或省略原有事件。只输出修订后的完整正文。`;
   if(/超过|超出|过长/.test(reason)){
@@ -734,7 +743,7 @@ function mock(stage, project, extra = {}) {
   if(stage==="episode_boundaries_text")return "【必须发生】人物进入当前处境→对手施压并造成后果→关键信息迫使人物改变选择→既定钩子在结尾发生\n【不得揭示】无";
   if(stage==="episode_boundary_text")return "人物进入当前处境→对手施压并造成后果→关键信息迫使人物改变选择→既定钩子在结尾发生";
   if(stage==="episode_plan_text")return "【场景1】核心场景｜人物面对迫近问题\n必要动作：用最少环境与道具建立处境。\n对白回合：提出要求，对方拒绝，压力升级并作出选择。\n【覆盖检查】必须发生均落入节拍，不提前揭示。\n【钩子落点】既定危险或信息出现后立刻停。";
-  if(stage==="episode_novel_summary")return "关键事件：上一章的核心冲突已经发生并造成明确结果。\n人物与状态：人物关系、认知、能力与关键道具保持上一章结尾状态。\n精确锚点：无。\n结尾局面：主角正面对尚未结束的现场局面，并准备执行已经启动的即时行动。";
+  if(stage==="episode_novel_summary")return "关键事件：上一章的核心冲突已经发生并造成明确结果。\n人物与状态：人物关系、认知、能力与关键道具保持上一章结尾状态。\n待承接逻辑：主角已经开始处理眼前问题，下一章需要自然承接。\n潜在线索：无。\n结尾局面：主角正面对尚未结束的现场局面，并准备执行已经启动的即时行动。";
   if(stage==="episode_novel")return project.narrative_person==="third"?`主角被逼到核心场景的角落，眼前的问题已经没有退路。对手步步紧逼，他只能抓住最后的机会。\n\n「这件事还没结束。」主角迎着对手走过去，「你欠下的结果，现在该兑现了。」`:`我被逼到核心场景的角落，眼前的问题已经没有退路。对手步步紧逼，我只能抓住最后的机会。\n\n「这件事还没结束。」我迎着他走过去，「你欠下的结果，现在该兑现了。」`;
   if(stage==="episode_arrangement")return `【情绪走向】\n本集情绪曲线：压抑（危机逼近）→ 转机（获得行动机会）→ cliffhanger（决定行动）\n节奏比例：约7:3，前段压透，后段出现转机并决定行动\n\n【情绪节点】\n压透阶段：危机被推到无法回避\n转机：主角获得明确破局机会\ncliffhanger：主角决定立即行动\n\n【剧情安排】\n1 外 核心场景 日\n（承接既定事件+冲突升级+获得转机+主角决定行动，cliffhanger）\n\n【逻辑推理】\n1. 前一事件如何引发下一事件？→ 前一事件的结果直接迫使主角采取行动。\n2. 主角为什么决定行动？→ 现实危机使其没有退路。\n逻辑检查：✓ 无问题`;
   if (stage === "episode") return `1 外 核心场景 日\n\n承接上一集的危机，人物立即采取行动。\n\n主角：事情没有我们想的那么简单。\n\n远处传来异响，所有人同时停下动作。\n\n一个本不该出现在这里的人，缓缓走进众人的视线。`;
@@ -807,7 +816,7 @@ export async function generate({ stage, project, prompt, extra = {}, schema = nu
   }
   const jsonInstruction = schema ? `\n\n必须只输出一个有效 JSON 对象，不要输出 Markdown 代码块或解释。JSON Schema：\n${JSON.stringify(schema)}` : "";
   let response,output,lastError,arrangementPatchBasis="",arrangementPatchStart=2;
-  const maxAttempts=stage==="episode"?5:stage==="episode_novel"?5:stage==="episode_arrangement"?5:stage==="memory_links"?1:2;
+  const maxAttempts=stage==="episode"?5:stage==="episode_novel"?5:stage==="episode_arrangement"?5:stage==="outline_relationships"?3:stage==="memory_links"?1:2;
   for(let attempt=0;attempt<maxAttempts;attempt++){
     const arrangementPatch=stage==="episode_arrangement"&&attempt>=arrangementPatchStart;
     if(arrangementPatch&&attempt-arrangementPatchStart>=3)break;

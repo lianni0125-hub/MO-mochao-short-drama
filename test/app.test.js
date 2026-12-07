@@ -13,15 +13,23 @@ process.env.ALLOW_MOCK_WORKFLOWS = "1";
 const { app } = await import("../src/app.js");
 const { run, get } = await import("../src/db.js");
 const { searchIdeaKnowledge, cleanupAutomaticKnowledge, seedAutomaticSources } = await import("../src/knowledge.js");
-const { novelDescriptionIssues, novelPerspectiveIssue, splitNovelLongParagraphs, stripNovelRevisionHeading, isTransientTransportError, shortNovelExpansionInstruction } = await import("../src/llm.js");
+const { narrativeNotButIssues, novelDescriptionIssues, novelPerspectiveIssue, splitNovelLongParagraphs, stripNovelRevisionHeading, normalizeNovelEpisodeReferences, isTransientTransportError, shortNovelExpansionInstruction, validatePlainOutput } = await import("../src/llm.js");
 const { embedTexts, embeddingBatchLimitError } = await import("../src/embeddings.js");
 const { buildEpisodeNovelPrompt, buildOutlineDramaticBatchPrompt, buildSkillEpisodePrompt, buildStagePrompt } = await import("../src/prompts.js");
 const { createWorkspaceBackup, restoreWorkspaceBackup, validateWorkspaceBackup } = await import("../src/backup.js");
 const { detectInstallMode } = await import("../src/updater.js");
 const { combatLinkView } = await import("../src/memory.js");
+const { extractScriptCharacterIdentifiers } = await import("../src/character-identifiers.js");
 const server = app.listen(0, "127.0.0.1");
 await new Promise(resolve => server.once("listening", resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
+
+test("小说只限制叙述中重复的不是而是句式，不误伤对白",()=>{
+  assert.equal(narrativeNotButIssues("他不是害怕，而是在等机会。她不是冷漠，而是不敢回头。").length,2);
+  assert.equal(narrativeNotButIssues("「我不是不信你，而是需要证据。」他把门推开。她不是迟疑，而是在数门外的脚步。").length,1);
+  const issue=validatePlainOutput("episode_novel","「先别动。」\n他不是害怕，而是在等机会。\n她不是冷漠，而是不敢回头。",{minEffectiveCharacters:0,maxEffectiveCharacters:9999,narrativePerson:"third",episode:{summary:"有人说话"}});
+  assert.match(issue,/不是……而是/);
+});
 
 const request = async (url, options={}) => { const r=await fetch(base+url,{headers:{"content-type":"application/json"},...options}); const body=r.status===204?null:await r.json(); return {r,body}; };
 
@@ -39,6 +47,15 @@ test("故事状态共享重试只识别临时连接故障",()=>{
   assert.equal(isTransientTransportError(new Error("输出因达到长度上限被截断")),false);
 });
 
+test("最终剧本说话人扫描保留泛称并排除非人物声音",()=>{
+  assert.deepEqual(extractScriptCharacterIdentifiers("莫辰：别回头。\n医生：马上手术。\n神秘男声 OS：开门。\n系统音：任务更新。\n广播：请注意。"),["莫辰","医生","神秘男声"]);
+});
+
+test("小说正文会清除面向制作流程的集数称呼",()=>{
+  assert.equal(normalizeNovelEpisodeReferences("上一集她留下证据，第03集才被发现，第三集的承诺仍在。"),"之前她留下证据，之前才被发现，之前的承诺仍在。");
+  assert.equal(normalizeNovelEpisodeReferences("这一集里，EP03仍是文件编号。"),"这一集里，EP03仍是文件编号。");
+});
+
 test("小说字数不足反馈按模板计算安全增量且保留扩写边界",()=>{
   const instruction=shortNovelExpansionInstruction("小说有效字符 1929，少于最低要求 2000",{minEffectiveCharacters:2000,maxEffectiveCharacters:4000,creativeMinCharacters:2000,creativeMaxCharacters:3000});
   assert.match(instruction,/至少净增加 371 字/);assert.match(instruction,/建议净增加 400–600 字/);assert.match(instruction,/达到 2300–2500 个纯汉字/);assert.match(instruction,/只扩充关键冲突回合、因果和必要细节，不增加新支线/);assert.match(instruction,/现场描写必须服务于处境、线索、压力、人物或既定选择/);assert.match(instruction,/不得改变既有事件结果/);
@@ -48,6 +65,7 @@ test("向量批量上限错误可以自适应识别",()=>{
   assert.deepEqual(embeddingBatchLimitError(new Error("InternalError.Algo.InvalidParameter: Value error, batch size is invalid, it should not be larger than 10.: input.contents")),{recognized:true,limit:10});
   assert.deepEqual(embeddingBatchLimitError(new Error("maximum batch size is 16")),{recognized:true,limit:16});
   assert.deepEqual(embeddingBatchLimitError(new Error("输入数量最多为 8 条")),{recognized:true,limit:8});
+  assert.deepEqual(embeddingBatchLimitError(new Error("400 embeddings max input length is 16")),{recognized:true,limit:16});
   assert.deepEqual(embeddingBatchLimitError(new Error("Invalid input: text cannot be empty")),{recognized:false,limit:null});
 });
 
@@ -64,6 +82,7 @@ test("向量接口超限后自动分批并绑定API指纹",async()=>{
     const first=await embedTexts(values,{providerOverride:{id:"custom",baseUrl,model:"test-embedding",apiKey:"key-a"}});assert.equal(first.length,7);assert.deepEqual(sizes,[7,3,3,1]);
     sizes.length=0;await embedTexts(values,{providerOverride:{id:"custom",baseUrl,model:"test-embedding",apiKey:"key-a"}});assert.deepEqual(sizes,[3,3,1]);
     sizes.length=0;await embedTexts(values,{providerOverride:{id:"custom",baseUrl,model:"test-embedding",apiKey:"key-b"}});assert.deepEqual(sizes,[7]);
+    sizes.length=0;await embedTexts(Array.from({length:17},(_,index)=>`百度事件${index+1}`),{providerOverride:{id:"baidu",baseUrl,model:"bge-large-zh",apiKey:"baidu-cap-test"}});assert.deepEqual(sizes,[16,1]);
   }finally{await new Promise(resolve=>embeddingServer.close(resolve));}
 });
 
@@ -74,7 +93,7 @@ test("健康检查和完整创作主链", async () => {
     {kind:"hard",category:"character",description:"苏婉清发现录音",episode_start:6,episode_end:6},
     {kind:"hard",category:"reveal",description:"反派身份不得揭晓",episode_start:7,episode_end:9}
   ];
-  const scopedNovel=buildEpisodeNovelPrompt({narrative_person:"first",emotion_intensity:"strong"},scopedConstraints,[],{episode_no:6},[],{generationTarget:{}},{});assert.match(scopedNovel,/主角最终必须回家/);assert.match(scopedNovel,/苏婉清发现录音/);assert.doesNotMatch(scopedNovel,/反派身份不得揭晓/);assert.match(scopedNovel,/适用EP06/);
+  const scopedNovel=buildEpisodeNovelPrompt({narrative_person:"first",emotion_intensity:"strong"},scopedConstraints,[],{episode_no:6},[],{generationTarget:{}},{});assert.match(scopedNovel,/主角最终必须回家/);assert.match(scopedNovel,/苏婉清发现录音/);assert.doesNotMatch(scopedNovel,/反派身份不得揭晓/);assert.match(scopedNovel,/适用EP06/);assert.match(scopedNovel,/单集局部连续性/);assert.match(scopedNovel,/每写一段，都把上一段视为当前现场/);
   const scopedBatch=buildOutlineDramaticBatchPrompt({total_episodes:10,tags:[]},scopedConstraints,[],[],[{episode_no:6}],[],[]);assert.match(scopedBatch,/苏婉清发现录音/);assert.doesNotMatch(scopedBatch,/反派身份不得揭晓/);
   const sinkingBatch=buildOutlineDramaticBatchPrompt({total_episodes:10,tags:[],story_mode:"miniprogram"},[],[],[],[{episode_no:1}],[],[]);assert.match(sinkingBatch,/软肋/);assert.match(sinkingBatch,/反常配合/);assert.match(sinkingBatch,/荒谬私利/);assert.match(sinkingBatch,/同等级、立即生效/);
   const normalBatch=buildOutlineDramaticBatchPrompt({total_episodes:10,tags:[],story_mode:"normal"},[],[],[],[{episode_no:1}],[],[]);assert.doesNotMatch(normalBatch,/反常配合/);
