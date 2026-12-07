@@ -459,19 +459,13 @@ app.put("/api/projects/:id/episodes", requireProject, (req, res) => {
 });
 
 app.put("/api/projects/:id/episodes/:no", requireProject, (req, res) => {
-  const allowed = ["title","summary","scene_treatment","hook","purpose","start_state","end_state","required_plot","must_reveal","must_not_reveal","rhythm","emotion","card_relation","first_appearance_characters","main_character_relationships_json","novel","episode_plan","script","status"];
+  const allowed = ["title","summary","scene_treatment","hook","purpose","start_state","end_state","required_plot","must_reveal","must_not_reveal","rhythm","emotion","card_relation","first_appearance_characters","novel","episode_plan","script","status"];
   const current = get("SELECT * FROM episodes WHERE project_id=@pid AND episode_no=@no", { pid: req.project.id, no: Number(req.params.no) });
   if (!current) return res.status(404).json({ error: "该集不存在，请先生成逐集框架" });
   if("first_appearance_characters" in req.body){
     const content=characterArtifactContent(req.project.id),mainNames=(content?.characters||[]).map(item=>String(item.name||"").trim()).filter(Boolean),names=[...new Set(String(req.body.first_appearance_characters||"").split(/[；;、,，\n]+/).map(item=>item.trim()).filter(item=>item&&!/^(?:无|暂无|没有)$/.test(item)))],invalid=names.filter(name=>!mainNames.includes(name));
     if(invalid.length)return res.status(400).json({error:`首次出场人物不在03主要人物中：${invalid.join("、")}`});
     req.body.first_appearance_characters=names.join("；")||"无";
-  }
-  if("main_character_relationships_json" in req.body){
-    const characters=characterArtifactContent(req.project.id)?.characters||[],protagonist=resolveProtagonist(characters).name,allowedNames=new Set(characters.map(item=>String(item.name||"").trim()).filter(name=>name&&name!==protagonist));let parsed=[];
-    try{parsed=Array.isArray(req.body.main_character_relationships_json)?req.body.main_character_relationships_json:JSON.parse(String(req.body.main_character_relationships_json||"[]"));}catch{return res.status(400).json({error:"主要人物初始关系格式无效"});}
-    const seen=new Set();parsed=parsed.filter(item=>{const name=String(item?.character_name||"").trim(),relation=String(item?.relationship_to_protagonist||"").trim();if(!allowedNames.has(name)||!relation||seen.has(name))return false;seen.add(name);return true;}).map(item=>({character_name:String(item.character_name).trim(),relationship_to_protagonist:String(item.relationship_to_protagonist).trim()}));req.body.main_character_relationships_json=JSON.stringify(parsed);
-    for(const item of parsed)run("UPDATE memory_entities SET initial_relation=@relation,updated_at=@time WHERE project_id=@pid AND kind='character' AND canonical_name=@name",{relation:item.relationship_to_protagonist,time:now(),pid:req.project.id,name:item.character_name});
   }
   const merged = { ...current, ...Object.fromEntries(allowed.filter(k => k in req.body).map(k => [k, req.body[k]])) };
   run(`UPDATE episodes SET ${allowed.map(k => `${k}=@${k}`).join(",")},updated_at=@time WHERE id=@id`, { ...Object.fromEntries(allowed.map(k => [k, merged[k] ?? ""])), time: now(), id: current.id });

@@ -182,7 +182,6 @@ ${narrativeLengthRule(project,"spine")}
 }
 
 export function buildOutlineDramaticBatchPrompt(project,constraints,artifacts,spine,currentSpine,previousFinal,nextSpine){
-  const mainCharacters=artifacts.find(item=>item.type==="characters")?.content?.characters||[],protagonist=resolveProtagonist(mainCharacters).name,otherMain=mainCharacters.map(item=>item.name).filter(name=>name&&name!==protagonist);
   return `${shared}
 ${shortDramaEngine}
 ${storyModeRule(project,"outline")}
@@ -203,13 +202,7 @@ ${JSON.stringify(previousFinal,null,2)}
 【下一窗口边界｜只用于留戏，不得提前兑现】
 ${JSON.stringify(nextSpine,null,2)}
 
-【程序锁定人物分类】
-锁定主角：${protagonist||"未确定"}
-其他主要人物：${otherMain.join("、")||"无"}
-
-每集返回episode_no、title、dramatic_design、summary、hook、purpose、start_state、end_state、rhythm、emotion、card_relation、first_appearance_characters、main_character_relationships。first_appearance_characters统一写“无”，最终梗概完成后由程序根据人物实际参与事件的最早位置回填。
-
-程序已经在项目输入的03人物人设中锁定唯一主角；main_character_relationships只列本集梗概实际进入主线行动的其他03主要人物。每项严格返回character_name与relationship_to_protagonist：姓名必须原样取自03，不能写主角本人、未出场人物、次要人物或泛称；关系写该人物在本集与主角已经成立的认识基础、利益联系、主动权和直接矛盾，不预测后续。没有则返回空数组。
+每集返回episode_no、title、dramatic_design、summary、hook、purpose、start_state、end_state、rhythm、emotion、card_relation、first_appearance_characters。first_appearance_characters统一写“无”，最终梗概完成后由程序根据人物实际参与事件的最早位置回填。
 
 dramatic_design必须依次写清：开场即发生的危机；人物初始位置与现实目标；对手基于利益抓住什么软肋并采取什么具体施压行为；人物怎样应对；压力怎样升级并造成钱、机会、证据、关系、身体安全或行动空间上的可见后果；人物被迫作出什么选择；转机或爽点如何出现；怎样停在具体钩子。不要用“发生争执、遭到刁难、矛盾升级、主角反击”等栏目式概括代替事件。
 
@@ -221,7 +214,6 @@ summary再把dramatic_design压缩成一段简洁、连贯、有因果的本集�
 }
 
 export function buildOutlineFinalizePrompt(project,constraints,artifacts,spine,currentSpine,drafts,previousFinal,nextSpine){
-  const mainCharacters=artifacts.find(item=>item.type==="characters")?.content?.characters||[],protagonist=resolveProtagonist(mainCharacters).name,otherMain=mainCharacters.map(item=>item.name).filter(name=>name&&name!==protagonist);
   return `${shared}
 ${shortDramaEngine}
 ${storyModeRule(project,"outline")}
@@ -236,16 +228,11 @@ ${narrativeLengthRule(project,"outline")}
 【待核对草稿】${JSON.stringify(drafts,null,2)}
 【后续边界】${JSON.stringify(nextSpine,null,2)}
 
-【程序锁定人物分类】
-锁定主角：${protagonist||"未确定"}
-其他主要人物：${otherMain.join("、")||"无"}
-
 逐集检查：上一集钩子是否直接成为下一集开场局面；已完成事件是否被重复；人物地点、认知、关系、能力、道具与秘密是否无因跳变；开场是否有无效铺垫；施压是否有具体行为、软肋与可见后果；每一步是否由前一步触发；本集状态是否真的改变；后续秘密和打脸是否提前使用。只修有问题处，不改变全剧坐标和卡点。
 
 同时检查创作元数据是否泄漏进故事世界：梗概的编辑叙述可以使用EP编号和“第X集”，但角色台词、日记、信件、纸条、短信、录音、广播、弹幕、系统提示、预言及其他故事内载体不得引用本作品的集数，也不得因此无依据预知未来。发现后保留既定事件，只删除集数感知；有世界内证据时改写为具体日期、约定、证据或威胁，没有依据则删除该预知，严禁只把“第三集”换成“不久后”。
 
-每集只返回episode_no、title、summary、hook、purpose、start_state、end_state、required_plot、must_reveal、must_not_reveal、rhythm、emotion、card_relation、first_appearance_characters、main_character_relationships。first_appearance_characters统一写“无”，最终由程序根据完整梗概回填。
-main_character_relationships只列本集实际进入主线行动的其他03主要人物，每项严格返回character_name与relationship_to_protagonist。character_name必须与03姓名完全一致；不得列主角本人、未出场人物、次要人物或泛称。关系只写本集已经成立的认识基础、利益联系、主动权和直接矛盾，不预测未来；没有则返回空数组。
+每集只返回episode_no、title、summary、hook、purpose、start_state、end_state、required_plot、must_reveal、must_not_reveal、rhythm、emotion、card_relation、first_appearance_characters。first_appearance_characters统一写“无”，最终由程序根据完整梗概回填。
 required_plot必须从已经核准的summary与hook中提炼为恰好四段、单行、无标签的箭头结构。四个位置依次承担：建立本集处境；行动、施压或升级；决定性转折或新信息；阶段结果与准确hook。只输出“A→B→C→D”式内容，不得写“起、承、转、合”或节点编号。每段写具体人物行动及关键变化，不写静态身份、分析标签或空泛任务；第四段就是hook。短篇四段纵向深入同一连续处境；长篇可容纳多个场景与证据，但必须共同推进同一核心行动。EP02起第一段必须直接兑现上一集hook并写出可见结果，不能停在准备动作。
 must_not_reveal只写当前窗口明确留到后续的具体信息；没有则写“无”，多项用中文分号连接。summary保持一小段连贯叙述，不把字段分析写进页面。只返回JSON。`;
 }
@@ -446,9 +433,6 @@ ${hardConstraintText(constraints,{start:Number(episode?.episode_no),end:Number(e
 
 综合【本集大概内容】【必须发生】【不得揭示】【人设】写一篇本集小说中间稿。小说是完整的剧情设计层，要把事件动机、因果、情绪、观察、判断、能力触发和对手反应彻底想顺，为下一步压缩转写剧本服务。【本集大概内容】是完整语境，负责人物为何行动、信息从哪里来以及本集究竟要讲什么；【必须发生】是从中抽出的四段顺序骨架，只锁定建立、推进、转折和落点，两者不是两套并列剧情。第四段已经是本集唯一钩子，小说不再读取或另写第二份钩子。
 
-【单集局部连续性｜落笔前执行，不得输出过程】
-落笔前先在内部把本集完整默演一遍。正文必须像同一件事连续发生：后一段只能承接前文已经成立的信息、位置、行为和结果；人物的回答必须回应对方刚说的话，判断必须有此前依据，行动必须具备当时条件。前后不能同时成立时，以先写明的事实为准，修正后文，不得临时补出新解释。每写一段，都把上一段视为当前现场，不得重新根据梗概另起一次推演。
-
 【叙事人称｜全局最高优先级】
 锁定主角：${protagonist}｜${protagonistIdentity}
 ${narrativePersonRule}
@@ -488,7 +472,7 @@ ${openingRule}
 7. EP01按约6:4或7:3先抑后爽，前大半压透，后小半才出现转机并停在准备打脸的钩子；EP02至倒数第二集先用开头兑现上一集爽点，再用大半篇幅压透，后小半获得转机并停在下一次行动钩子；最后一集集中兑现全部打脸和爽点，不再制造下一轮未兑现循环。
 8. 对白风格严格服从当前选项。${project.emotion_intensity==="extreme"?"下沉档：对手的坏必须由目的、行为、对白和后果共同呈现。让其先为夺利、控制、灭口、抢夺或维护地位采取可见的设局、诱骗、栽赃、封路或威胁，再用主角的穷、弱、没见识和命根子作筹码说出诛心且带条件的台词，并造成当场可见损失。关键压制同时具备阴险手段、诛心对白、现实后果；被揭穿后按利益继续否认、甩锅、灭证、威胁或反扑。不能只靠脏话、无缘由吼叫、降智违法或突然知道未知信息显得坏。":"强烈档：让对手在做出具体阻碍行为的同时主动说事。其对白围绕具体经历、数字、规则、身份和行为，通过炫耀、辩解、命令、自证或合理化，自然暴露无知、贪婪、虚伪、傲慢或认知错误，让观众觉得气人但仍符合人物利益。不得让对手为了方便剧情直接承认秘密或降智自爆。主角不必抓漏洞追问或当场拆穿，可以忍耐、观察、记住、试探或暂缓反击；拆穿与打脸时机严格服从【必须发生】和钩子。"} 系统或特殊声音同样使用「」写入小说，内容像开礼包，只短促播报结果和解锁，不得写成规则说明书或界面清单。
 8.1 单人场景不等于无语言。除非本集明确要求全程无声或不能出声，整章不得没有任何直接语言。没有其他可说话人物时，让主角围绕眼前目标、危险、疼痛、判断或决定说出短促且会推动行动的话，必要时可写少量直接内心语言；已有依据的系统音、广播、录音或电话对象可以参与，怪物只能发出符合设定的声音。不得为凑对白凭空新增联系人、广播内容、系统激活、人物知情或让无语言能力的对象突然会说话；不得用自言自语复述读者已经看到的动作和背景。${project.emotion_intensity==="extreme"?"异常强烈档的单人高压场景不能只靠连续动作和受难描写维持强度；主角必须用短促外说、自言自语或必要的直接内心语言，持续表达抗拒、判断、恐惧、愤怒、选择或反击意图，每次语言都要推动下一步行动。":""}
-9. 严格执行上方锁定的${narrativePerson==="third"?"第三人称限知":"第一人称限知"}；对白只能使用中文直角引号「」，正文禁止英文双引号和中文弯双引号。禁止纯人物名后直接接冒号和台词，也禁止用说、问连接台词。需要标明说话人时，把人物与真实动作自然连写后再接台词。正确示例：王志远放下茶杯：「怎么样？」错误形式包括纯人物名直接接台词、人物名说或问后接台词、人物名后用括号插入动作。也可以直接写「台词」，在前后叙述中自然明确说话人。所有台词必须是完整自然句。小说允许用简短的主角内心与情绪感受增强代入，但每次只写一个清楚的感受、判断或选择，不连续渲染，不重复已经写出的局面；禁止任何圆括号或小括号。不要用“不是……而是……”替人物解释情绪、动机或意义；让判断从动作选择、观察重点、对白反应和现实后果中自然成立，无需展开时直接陈述事实。
+9. 严格执行上方锁定的${narrativePerson==="third"?"第三人称限知":"第一人称限知"}；对白只能使用中文直角引号「」，正文禁止英文双引号和中文弯双引号。禁止纯人物名后直接接冒号和台词，也禁止用说、问连接台词。需要标明说话人时，把人物与真实动作自然连写后再接台词。正确示例：王志远放下茶杯：「怎么样？」错误形式包括纯人物名直接接台词、人物名说或问后接台词、人物名后用括号插入动作。也可以直接写「台词」，在前后叙述中自然明确说话人。所有台词必须是完整自然句。小说允许用简短的主角内心与情绪感受增强代入，但每次只写一个清楚的感受、判断或选择，不连续渲染，不重复已经写出的局面；禁止任何圆括号或小括号。
 9.1 每个自然段不区分叙述、对白或混合段，全部不得超过100个汉字，标点、数字和英文不计入。段落长短服从内容与节奏，不设统一推荐长度；复杂观察、连续推理、完整对白和情绪转折可以写成较长段落，关键发现、回答和落点可以使用短段。信息较多时按自然语义和戏剧节拍换段，不得把全文切成长度相近的动作短句，也不得把同一句话、同一个动作或同一信息机械切成多个残句规避限制。
 10. 写完后严格执行 Skill 自检并在内部直接修正：把成稿逐段反向对应节点1至最后节点，确认每个节点都能在正文中找到现场发生的行动、交锋和结果，且正文首次出现各节点的顺序与编号完全一致；任何节点缺失、只有概述、顺序颠倒或后项抢跑，都必须在输出前修正。再检查每个事件的前因后果、能力如何触发且是否符合设定、对手反应是否符合利益、情绪是否自然递进、结尾是否准确停在链条最后一个钩子；通读整章核对身份、能力、知情、归属、原因、损失、关系、数字和动机，消除后文无依据改写前文事实的矛盾。最后逐段统计汉字并改到100字以内：优先缩短重复句式或按自然语义和戏剧节拍换段，禁止删除有效事件、对手手段、现实后果、人物感受、观察推理、对白攻防、反扑和选择；删除的只能是重复解释、重复状态和无功能的连续装饰。确认全文有自然的长短变化，而不是均匀短句。确认第一段是关键动作或改变局面的对白。输出前检查全部标点：圆括号和小括号必须为零；英文双引号及中文弯双引号必须为零；每一句对白和声音都必须使用「」并成对闭合。钩子必须体现主角已经决定或开始行动，而不是刚发现机会、继续挨欺负或站着发呆。不要输出自检过程。
 11. 有效中文字符必须在 ${templateGuide?.novelTarget?.minCharacters||1000}–${templateGuide?.novelTarget?.maxCharacters||1500} 之间，目标约 ${templateGuide?.novelTarget?.characters||1250}，不得靠重复和无效景物凑字。
@@ -516,7 +500,6 @@ ${continuity.characterAppearancePlan||"旧项目尚未规划首登场集；仅�
 剧情记忆不是剧情任务。【必须发生】【不得揭示】和本集剧情设计决定本集写什么；记忆只用于保持世界连续，禁止逐条复述或为了展示记忆强行安排人物出场。初始人物档案描述EP01开始前已经成立的身份、性格和前史；事件记录描述最终剧本中实际发生过的事情。事件链的箭头表示后来如何承接，链条末端只是目前最新记录，不等于必须在本集继续。
 上一集小说连续性概要（帮助理解完整因果与结尾局面，不是新剧情任务；若与最近事件冲突，以最近事件为准）：
 ${novelContextText(continuity.previousNovelSummary)||"无，这是首集"}
-其中“待承接逻辑”必须在不改变本集既定剧情的前提下自然接续；“潜在线索”只需保持成立。本集大概内容与必须发生没有安排兑现时，不得强行解释、否定或篡改潜在线索。
 当前时间轴与叙事落点：
 ${novelContextText(continuity.memory?.timeAxis)||"尚无时间轴记录"}
 相关人物初始档案：
@@ -554,11 +537,10 @@ export function buildPreviousNovelSummaryPrompt(previousEpisode,continuity={}){
 3. 两者冲突时必须以最终剧本最近事件为准；小说中存在、但最终事件账本没有支持的精确日期、相对时间、金额、品牌、机构、病症、身份、关系、道具来源、系统规则或数值，不得写入概要。
 4. 不参考下一章梗概，不续写，不预测，不创造任何新事实，不把已完成动作写成仍需再次执行。
 
-只输出以下五行，每个字段一行，不加标题、序号、Markdown或解释：
+只输出以下四行，每个字段一行，不加标题、序号、Markdown或解释：
 关键事件：按因果顺序概括上一章真正发生并产生结果的主要事件。
-人物与状态：写上一章结束时与下一章开场直接相关的人物位置、认知、关系、能力和关键道具状态；资料明确支持的时间、地点、金额、道具来源与系统数值必须准确保留。
-待承接逻辑：只写已经开始但尚未完成的行动、刚提出但尚未回答的问题，以及若下一章忽略便会直接造成因果断裂的现实后果；没有则写无。
-潜在线索：只写正文已经出现但尚未解释或兑现的异常物件、反常言行、身份矛盾和人物信息差；不判断最终含义，不把普通描写臆测成伏笔，不新增线索；没有则写无。
+人物与状态：写上一章结束时与下一章开场直接相关的人物位置、认知、关系、能力和关键道具状态。
+精确锚点：只写资料已经明确支持、后续不能擅改的时间、地点、金额、原话、道具来源与系统数值；没有则写无。
 结尾局面：写上一章结束瞬间的现场、人物动作和直接压力；不得使用笼统的“未解决事件”。
 
 控制在180–450个汉字。用完整、无歧义的句子；禁止使用“本集、上集、该事件、此事、对方、那个东西”等脱离来源后指向不明的说法。

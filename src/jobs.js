@@ -70,8 +70,7 @@ const roleMatches=(character,role)=>{
   return value.includes(role.replace(/^主要/,""));
 };
 const characterComplianceSchema={type:"object",properties:{passed:{type:"boolean"},missing_requirements:{type:"array",items:{type:"string"}}},required:["passed","missing_requirements"],additionalProperties:false};
-const parseRelationshipList=value=>{try{const parsed=typeof value==="string"?JSON.parse(value||"[]"):value;return Array.isArray(parsed)?parsed:[];}catch{return [];}};
-const normalizeOutlineEpisode=ep=>({...ep,episode_no:Number(ep?.episode_no),title:outlineText(ep?.title),summary:outlineText(ep?.summary,"\n"),scene_treatment:outlineText(ep?.scene_treatment,"\n"),hook:outlineText(ep?.hook,"\n"),purpose:outlineText(ep?.purpose,"；"),start_state:outlineText(ep?.start_state,"；"),end_state:outlineText(ep?.end_state,"；"),required_plot:outlineText(ep?.required_plot,"→"),must_reveal:outlineText(ep?.must_reveal,"；"),must_not_reveal:outlineText(ep?.must_not_reveal,"；")||"无",rhythm:outlineText(ep?.rhythm,"→"),emotion:outlineText(ep?.emotion,"→"),card_relation:outlineText(ep?.card_relation,"；"),first_appearance_characters:outlineText(ep?.first_appearance_characters,"；")||"无",main_character_relationships:parseRelationshipList(ep?.main_character_relationships??ep?.main_character_relationships_json)});
+const normalizeOutlineEpisode=ep=>({...ep,episode_no:Number(ep?.episode_no),title:outlineText(ep?.title),summary:outlineText(ep?.summary,"\n"),scene_treatment:outlineText(ep?.scene_treatment,"\n"),hook:outlineText(ep?.hook,"\n"),purpose:outlineText(ep?.purpose,"；"),start_state:outlineText(ep?.start_state,"；"),end_state:outlineText(ep?.end_state,"；"),required_plot:outlineText(ep?.required_plot,"→"),must_reveal:outlineText(ep?.must_reveal,"；"),must_not_reveal:outlineText(ep?.must_not_reveal,"；")||"无",rhythm:outlineText(ep?.rhythm,"→"),emotion:outlineText(ep?.emotion,"→"),card_relation:outlineText(ep?.card_relation,"；"),first_appearance_characters:outlineText(ep?.first_appearance_characters,"；")||"无"});
 const appearanceNames=value=>[...new Set(String(value||"").split(/[；;、,，\n]+/).map(item=>item.trim()).filter(item=>item&&!/^(?:无|暂无|没有)$/.test(item)))];
 const appearanceMap=episodes=>{const map=new Map();for(const ep of episodes||[])for(const name of appearanceNames(ep.first_appearance_characters))if(!map.has(name))map.set(name,Number(ep.episode_no));return map;};
 const escapePattern=value=>String(value||"").replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
@@ -94,31 +93,13 @@ function resolveFirstAppearancesProgrammatically(job,project,episodes,characters
   const byEpisode=new Map();for(const [name,no] of assigned){if(!byEpisode.has(no))byEpisode.set(no,[]);byEpisode.get(no).push(name);}for(const ep of list)ep.first_appearance_characters=(byEpisode.get(Number(ep.episode_no))||[]).join("；")||"无";
   return list;
 }
-const validEpisodeRelationships=(episode,characters,protagonistName)=>{const allowed=new Set(characters.map(item=>String(item.name||"").trim()).filter(name=>name&&name!==protagonistName)),seen=new Set();return parseRelationshipList(episode.main_character_relationships).filter(item=>{const name=String(item?.character_name||"").trim(),relation=String(item?.relationship_to_protagonist||"").trim();if(!allowed.has(name)||!relation||seen.has(name))return false;seen.add(name);return true;}).map(item=>({character_name:String(item.character_name).trim(),relationship_to_protagonist:String(item.relationship_to_protagonist).trim()}));};
-async function completeInitialRelationships(job,project,episodes,characters){
-  const protagonist=resolveProtagonist(characters).name;if(!protagonist)return episodes;
-  const byNo=new Map(episodes.map(ep=>[Number(ep.episode_no),ep])),missing=[];
-  for(const ep of episodes)ep.main_character_relationships=validEpisodeRelationships(ep,characters,protagonist);
-  for(const character of characters){const name=String(character?.name||"").trim();if(!name||name===protagonist)continue;const first=episodes.find(ep=>appearanceNames(ep.first_appearance_characters).includes(name));if(!first)continue;if(!first.main_character_relationships.some(item=>item.character_name===name))missing.push({name,episode:first});}
-  if(missing.length){
-    const schema={type:"object",properties:{relationships:{type:"array",items:{type:"object",properties:{character_name:{type:"string"},relationship_to_protagonist:{type:"string"}},required:["character_name","relationship_to_protagonist"],additionalProperties:false}}},required:["relationships"],additionalProperties:false};
-    const cards=new Map(characters.map(item=>[String(item.name||"").trim(),item]));
-    const prompt=`你是分集梗概的人物关系补全编辑。锁定主角是“${protagonist}”。只补下面缺失的首次出场初始关系，不修改梗概，不增加人物。\n\n${missing.map(item=>`【${item.name}｜首次出场EP${String(item.episode.episode_no).padStart(2,"0")}】\n人物人设：${JSON.stringify(cards.get(item.name)||{})}\n本集大概内容：${item.episode.summary}\n必须发生：${item.episode.required_plot}\n钩子：${item.episode.hook}`).join("\n\n")}\n\nrelationships必须恰好覆盖上述姓名；character_name必须逐字一致。relationship_to_protagonist只写首次进入主线时与${protagonist}已经成立的认识基础、利益联系、主动权和直接矛盾，不预测未来。`;
-    run("UPDATE jobs SET message=@message WHERE id=@id",{message:`正在定向补全 ${missing.length} 位主要人物的初始关系`,id:job.id});
-    const result=await generate({stage:"outline_relationships",project,prompt,schema,signal:currentSignal()});const repaired=new Map((result.output?.relationships||[]).map(item=>[String(item.character_name||"").trim(),String(item.relationship_to_protagonist||"").trim()]));
-    const unresolved=missing.filter(item=>!repaired.get(item.name));if(unresolved.length)throw new Error(`主要人物初始关系定向补全仍不完整：${unresolved.map(item=>item.name).join("、")}`);
-    for(const item of missing)item.episode.main_character_relationships.push({character_name:item.name,relationship_to_protagonist:repaired.get(item.name)});
-  }
-  for(const ep of episodes){for(const item of ep.main_character_relationships){if(!appearanceNames(ep.first_appearance_characters).includes(item.character_name))continue;run("UPDATE memory_entities SET initial_relation=@relation,updated_at=@time WHERE project_id=@pid AND kind='character' AND canonical_name=@name",{relation:item.relationship_to_protagonist,time:now(),pid:project.id,name:item.character_name});}}
-  return episodes;
-}
 async function runFirstAppearanceRefresh(job,project){
-  const artifacts=artifactsFor(project.id),characters=artifacts.find(item=>item.type==="characters")?.content?.characters||[],episodes=all("SELECT episode_no,title,summary,scene_treatment,hook,purpose,start_state,end_state,required_plot,must_reveal,must_not_reveal,rhythm,emotion,card_relation,first_appearance_characters,main_character_relationships_json FROM episodes WHERE project_id=@pid ORDER BY episode_no",{pid:project.id}).map(normalizeOutlineEpisode);
+  const artifacts=artifactsFor(project.id),characters=artifacts.find(item=>item.type==="characters")?.content?.characters||[],episodes=all("SELECT episode_no,title,summary,scene_treatment,hook,purpose,start_state,end_state,required_plot,must_reveal,must_not_reveal,rhythm,emotion,card_relation,first_appearance_characters FROM episodes WHERE project_id=@pid ORDER BY episode_no",{pid:project.id}).map(normalizeOutlineEpisode);
   if(!episodes.length)throw new Error("还没有可用的分集梗概");
   if(!characters.length)throw new Error("还没有已批准的主要人物");
   run("UPDATE jobs SET total=@total,progress=0,message='正在根据已有梗概逐人物定位首次正式出场' WHERE id=@id",{total:characters.length,id:job.id});
-  const derived=await completeInitialRelationships(job,project,resolveFirstAppearancesProgrammatically(job,project,episodes,characters,0,0),characters);
-  transaction(()=>{for(const ep of derived)run("UPDATE episodes SET first_appearance_characters=@value,main_character_relationships_json=@relationships,updated_at=@time WHERE project_id=@pid AND episode_no=@no",{value:ep.first_appearance_characters,relationships:JSON.stringify(ep.main_character_relationships||[]),time:now(),pid:project.id,no:ep.episode_no});upsertArtifact(project.id,"outline",{episodes:derived});});
+  const derived=resolveFirstAppearancesProgrammatically(job,project,episodes,characters,0,0);
+  transaction(()=>{for(const ep of derived)run("UPDATE episodes SET first_appearance_characters=@value,updated_at=@time WHERE project_id=@pid AND episode_no=@no",{value:ep.first_appearance_characters,time:now(),pid:project.id,no:ep.episode_no});upsertArtifact(project.id,"outline",{episodes:derived});});
   run("UPDATE jobs SET progress=@progress,message='主要人物首次正式出场已重新定位' WHERE id=@id",{progress:characters.length,id:job.id});
   return {characters:characters.length,episodes:episodes.length};
 }
@@ -139,10 +120,10 @@ const characterAppearanceContext=(projectId,episodeNo,characterCards=[])=>{
 };
 function saveOutline(projectId,episodes){
   const normalized=(episodes||[]).map(normalizeOutlineEpisode);
-  for(const ep of normalized) run(`INSERT INTO episodes(project_id,episode_no,title,summary,scene_treatment,hook,purpose,start_state,end_state,required_plot,must_reveal,must_not_reveal,rhythm,emotion,card_relation,first_appearance_characters,main_character_relationships_json)
-    VALUES(@pid,@no,@title,@summary,@treatment,@hook,@purpose,@start,@end,@plot,@reveal,@not_reveal,@rhythm,@emotion,@card,@appearances,@relationships)
-    ON CONFLICT(project_id,episode_no) DO UPDATE SET title=excluded.title,summary=excluded.summary,scene_treatment=excluded.scene_treatment,hook=excluded.hook,purpose=excluded.purpose,start_state=excluded.start_state,end_state=excluded.end_state,required_plot=excluded.required_plot,must_reveal=excluded.must_reveal,must_not_reveal=excluded.must_not_reveal,rhythm=excluded.rhythm,emotion=excluded.emotion,card_relation=excluded.card_relation,first_appearance_characters=excluded.first_appearance_characters,main_character_relationships_json=excluded.main_character_relationships_json,updated_at=CURRENT_TIMESTAMP`,{
-    pid:projectId,no:ep.episode_no,title:ep.title,summary:ep.summary,treatment:ep.scene_treatment,hook:ep.hook,purpose:ep.purpose,start:ep.start_state,end:ep.end_state,plot:ep.required_plot,reveal:ep.must_reveal,not_reveal:ep.must_not_reveal,rhythm:ep.rhythm,emotion:ep.emotion,card:ep.card_relation,appearances:ep.first_appearance_characters,relationships:JSON.stringify(ep.main_character_relationships||[])
+  for(const ep of normalized) run(`INSERT INTO episodes(project_id,episode_no,title,summary,scene_treatment,hook,purpose,start_state,end_state,required_plot,must_reveal,must_not_reveal,rhythm,emotion,card_relation,first_appearance_characters)
+    VALUES(@pid,@no,@title,@summary,@treatment,@hook,@purpose,@start,@end,@plot,@reveal,@not_reveal,@rhythm,@emotion,@card,@appearances)
+    ON CONFLICT(project_id,episode_no) DO UPDATE SET title=excluded.title,summary=excluded.summary,scene_treatment=excluded.scene_treatment,hook=excluded.hook,purpose=excluded.purpose,start_state=excluded.start_state,end_state=excluded.end_state,required_plot=excluded.required_plot,must_reveal=excluded.must_reveal,must_not_reveal=excluded.must_not_reveal,rhythm=excluded.rhythm,emotion=excluded.emotion,card_relation=excluded.card_relation,first_appearance_characters=excluded.first_appearance_characters,updated_at=CURRENT_TIMESTAMP`,{
+    pid:projectId,no:ep.episode_no,title:ep.title,summary:ep.summary,treatment:ep.scene_treatment,hook:ep.hook,purpose:ep.purpose,start:ep.start_state,end:ep.end_state,plot:ep.required_plot,reveal:ep.must_reveal,not_reveal:ep.must_not_reveal,rhythm:ep.rhythm,emotion:ep.emotion,card:ep.card_relation,appearances:ep.first_appearance_characters
   });
   return normalized;
 }
@@ -258,7 +239,7 @@ async function runRequiredPlotChain(job,project){
       run("UPDATE jobs SET progress=@progress,message=@message WHERE id=@id",{progress:i+1,message:`已完成 EP${String(no).padStart(2,"0")}（${i+1}/${episodes.length}）`,id:job.id});
     }
   }finally{
-    const refreshed=all("SELECT episode_no,title,summary,hook,purpose,start_state,end_state,required_plot,must_reveal,must_not_reveal,rhythm,emotion,card_relation,first_appearance_characters,main_character_relationships_json FROM episodes WHERE project_id=@id ORDER BY episode_no",{id:project.id});
+    const refreshed=all("SELECT episode_no,title,summary,hook,purpose,start_state,end_state,required_plot,must_reveal,must_not_reveal,rhythm,emotion,card_relation,first_appearance_characters FROM episodes WHERE project_id=@id ORDER BY episode_no",{id:project.id});
     upsertArtifact(project.id,"outline",{episodes:refreshed});
   }
   return {start,episodes:episodes.length};
@@ -286,7 +267,7 @@ async function runMustNotRevealAll(job,project){
       run("UPDATE jobs SET progress=@progress,message=@message WHERE id=@id",{progress:i+1,message:`已完成 EP${String(no).padStart(2,"0")}（${i+1}/${episodes.length}）`,id:job.id});
     }
   }finally{
-    const refreshed=all("SELECT episode_no,title,summary,hook,purpose,start_state,end_state,required_plot,must_reveal,must_not_reveal,rhythm,emotion,card_relation,first_appearance_characters,main_character_relationships_json FROM episodes WHERE project_id=@id ORDER BY episode_no",{id:project.id});
+    const refreshed=all("SELECT episode_no,title,summary,hook,purpose,start_state,end_state,required_plot,must_reveal,must_not_reveal,rhythm,emotion,card_relation,first_appearance_characters FROM episodes WHERE project_id=@id ORDER BY episode_no",{id:project.id});
     upsertArtifact(project.id,"outline",{episodes:refreshed});
   }
   return {start,episodes:episodes.length};
@@ -296,7 +277,7 @@ async function runOutlineBatched(job,project){
   const batchSize=5,totalEpisodes=Number(project.total_episodes),batchCount=Math.ceil(totalEpisodes/batchSize);
   const requestedStart=Math.max(1,Number(job.payload?.start_episode)||1),preservedEnd=requestedStart-1;
   if((requestedStart-1)%batchSize!==0)throw new Error("续写梗概必须从5集窗口的下一集开始，例如 EP06、EP11、EP16");
-  const preserved=preservedEnd?all("SELECT episode_no,title,summary,scene_treatment,hook,purpose,start_state,end_state,required_plot,must_reveal,must_not_reveal,rhythm,emotion,card_relation,first_appearance_characters,main_character_relationships_json FROM episodes WHERE project_id=@pid AND episode_no<=@end ORDER BY episode_no",{pid:project.id,end:preservedEnd}).map(normalizeOutlineEpisode):[];
+  const preserved=preservedEnd?all("SELECT episode_no,title,summary,scene_treatment,hook,purpose,start_state,end_state,required_plot,must_reveal,must_not_reveal,rhythm,emotion,card_relation,first_appearance_characters FROM episodes WHERE project_id=@pid AND episode_no<=@end ORDER BY episode_no",{pid:project.id,end:preservedEnd}).map(normalizeOutlineEpisode):[];
   if(preserved.length!==preservedEnd||preserved.some((ep,index)=>ep.episode_no!==index+1||!ep.summary||!ep.hook))throw new Error(`无法从 EP${String(requestedStart).padStart(2,"0")} 续写：此前集数存在缺失或梗概、钩子为空`);
   const openEpisodeSchema={type:"object",additionalProperties:true};
   const episodeListSchema={type:"object",properties:{episodes:{type:"array",items:openEpisodeSchema}},required:["episodes"],additionalProperties:false};
@@ -357,8 +338,8 @@ async function runOutlineBatched(job,project){
     run("INSERT INTO generations(project_id,stage,provider,model,prompt,output,status,input_tokens,output_tokens) VALUES(@pid,'outline_finalize',@provider,@model,@prompt,@output,'completed',@input,@out)",{pid:project.id,provider:finalResult.provider,model:finalResult.model,prompt:finalPrompt,output:JSON.stringify(finalResult.output),input:finalResult.usage.input_tokens||0,out:finalResult.usage.output_tokens||0});
     checkpoint.spine=spine;checkpoint.generated=generated;checkpoint.next_batch=batch+1;run("UPDATE jobs SET progress=@progress,message=@message,checkpoint_json=@checkpoint WHERE id=@id",{progress:1+(batch+1)*2,message:`已完成 EP${String(start).padStart(2,"0")}–EP${String(end).padStart(2,"0")}（${batch+1}/${batchCount}）`,checkpoint:JSON.stringify(checkpoint),id:job.id});
   }
-  const derived=await completeInitialRelationships(job,project,resolveFirstAppearancesProgrammatically(job,project,generated,characters,preservedEnd),characters);
-  for(const ep of derived)run("UPDATE episodes SET first_appearance_characters=@value,main_character_relationships_json=@relationships,updated_at=@time WHERE project_id=@pid AND episode_no=@no",{value:ep.first_appearance_characters,relationships:JSON.stringify(ep.main_character_relationships||[]),time:now(),pid:project.id,no:ep.episode_no});
+  const derived=resolveFirstAppearancesProgrammatically(job,project,generated,characters,preservedEnd);
+  for(const ep of derived)run("UPDATE episodes SET first_appearance_characters=@value,updated_at=@time WHERE project_id=@pid AND episode_no=@no",{value:ep.first_appearance_characters,time:now(),pid:project.id,no:ep.episode_no});
   upsertArtifact(project.id,"outline",{episodes:derived});
   return {episodes:derived.length,batches:batchCount};
 }
@@ -398,11 +379,9 @@ async function generateEpisodeNovel(project,episode){
   const characterCards=c.artifacts.find(item=>item.type==="characters")?.content?.characters||[];
   const appearance=characterAppearanceContext(project.id,episode.episode_no,characterCards);
   const protagonistIdentifier=resolveProtagonist(characterCards).name,unlockedMainNames=new Set(appearance.unlocked||[]),relevantCharacterCards=characterCards.filter(character=>{const name=String(character?.name||"").trim();return name===protagonistIdentifier||unlockedMainNames.has(name);});
-  const relevantNames=new Set(relevantCharacterCards.map(item=>String(item.name||"").trim()).filter(Boolean)),relationshipLines=[];
-  for(const name of relevantNames){if(name===protagonistIdentifier)continue;const key=[protagonistIdentifier,name].sort((a,b)=>a.localeCompare(b,"zh-CN")).join("||"),current=get("SELECT current_state FROM memory_relationships WHERE project_id=@pid AND pair_key=@key",{pid:project.id,key})?.current_state,initial=get("SELECT initial_relation FROM memory_entities WHERE project_id=@pid AND kind='character' AND canonical_name=@name",{pid:project.id,name})?.initial_relation,relation=String(current||initial||"").trim();if(relation)relationshipLines.push(`${protagonistIdentifier}↔${name}｜当前关系：${relation}`);}
   const episodeCharacterSource=[episode.summary,episode.required_plot,episode.hook].filter(Boolean).join("\n"),genericSecondary=/^(?:男人|女人|男声|女声|老人|孩子|护士|医生|保安|司机|服务员|店员|手下|黑衣人|工作人员|路人|同学|老师|老板|房东|邻居|警察|记者|主持人|广播|系统音)$/;
   const exactSecondaries=all("SELECT canonical_name,identity,traits FROM memory_secondary_characters WHERE project_id=@pid AND active=1",{pid:project.id}).filter(item=>{const name=String(item.canonical_name||"").trim();return name&&!genericSecondary.test(name)&&episodeCharacterSource.includes(name);});
-  const promptArtifacts=c.artifacts.map(item=>item.type==="characters"?{...item,content:{...item.content,characters:relevantCharacterCards}}:item),memoryForPrompt={...c.memory,relationships:relationshipLines.join("\n")||c.memory.relationships,secondaryCharacters:exactSecondaries.map(item=>`${item.canonical_name}｜${item.identity||"身份待明确"}${item.traits?`｜${item.traits}`:""}`).join("\n")||"无"};
+  const promptArtifacts=c.artifacts.map(item=>item.type==="characters"?{...item,content:{...item.content,characters:relevantCharacterCards}}:item),memoryForPrompt={...c.memory,secondaryCharacters:exactSecondaries.map(item=>`${item.canonical_name}｜${item.identity||"身份待明确"}${item.traits?`｜${item.traits}`:""}`).join("\n")||"无"};
   const novelPromptWithAppearances=buildEpisodeNovelPrompt(project,c.constraints,promptArtifacts,episode,c.states,c.writingGuide,{previousNovelSummary,previousNovelEnding:c.previousNovelEnding,memory:memoryForPrompt,characterAppearancePlan:appearance.text});
   const secondaryIdentifiers=all("SELECT canonical_name FROM memory_secondary_characters WHERE project_id=@pid AND active=1",{pid:project.id}).map(item=>item.canonical_name);
   const characterIdentifiers=[...new Set([...characterCards.map(item=>item.name),...secondaryIdentifiers].filter(Boolean))];

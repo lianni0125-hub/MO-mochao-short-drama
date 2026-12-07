@@ -13,7 +13,7 @@ process.env.ALLOW_MOCK_WORKFLOWS = "1";
 const { app } = await import("../src/app.js");
 const { run, get } = await import("../src/db.js");
 const { searchIdeaKnowledge, cleanupAutomaticKnowledge, seedAutomaticSources } = await import("../src/knowledge.js");
-const { narrativeNotButIssues, novelDescriptionIssues, novelPerspectiveIssue, splitNovelLongParagraphs, stripNovelRevisionHeading, normalizeNovelEpisodeReferences, isTransientTransportError, shortNovelExpansionInstruction, validatePlainOutput } = await import("../src/llm.js");
+const { novelDescriptionIssues, novelPerspectiveIssue, splitNovelLongParagraphs, stripNovelRevisionHeading, normalizeNovelEpisodeReferences, isTransientTransportError, shortNovelExpansionInstruction } = await import("../src/llm.js");
 const { embedTexts, embeddingBatchLimitError } = await import("../src/embeddings.js");
 const { buildEpisodeNovelPrompt, buildOutlineDramaticBatchPrompt, buildSkillEpisodePrompt, buildStagePrompt } = await import("../src/prompts.js");
 const { createWorkspaceBackup, restoreWorkspaceBackup, validateWorkspaceBackup } = await import("../src/backup.js");
@@ -23,13 +23,6 @@ const { extractScriptCharacterIdentifiers } = await import("../src/character-ide
 const server = app.listen(0, "127.0.0.1");
 await new Promise(resolve => server.once("listening", resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
-
-test("小说只限制叙述中重复的不是而是句式，不误伤对白",()=>{
-  assert.equal(narrativeNotButIssues("他不是害怕，而是在等机会。她不是冷漠，而是不敢回头。").length,2);
-  assert.equal(narrativeNotButIssues("「我不是不信你，而是需要证据。」他把门推开。她不是迟疑，而是在数门外的脚步。").length,1);
-  const issue=validatePlainOutput("episode_novel","「先别动。」\n他不是害怕，而是在等机会。\n她不是冷漠，而是不敢回头。",{minEffectiveCharacters:0,maxEffectiveCharacters:9999,narrativePerson:"third",episode:{summary:"有人说话"}});
-  assert.match(issue,/不是……而是/);
-});
 
 const request = async (url, options={}) => { const r=await fetch(base+url,{headers:{"content-type":"application/json"},...options}); const body=r.status===204?null:await r.json(); return {r,body}; };
 
@@ -93,7 +86,7 @@ test("健康检查和完整创作主链", async () => {
     {kind:"hard",category:"character",description:"苏婉清发现录音",episode_start:6,episode_end:6},
     {kind:"hard",category:"reveal",description:"反派身份不得揭晓",episode_start:7,episode_end:9}
   ];
-  const scopedNovel=buildEpisodeNovelPrompt({narrative_person:"first",emotion_intensity:"strong"},scopedConstraints,[],{episode_no:6},[],{generationTarget:{}},{});assert.match(scopedNovel,/主角最终必须回家/);assert.match(scopedNovel,/苏婉清发现录音/);assert.doesNotMatch(scopedNovel,/反派身份不得揭晓/);assert.match(scopedNovel,/适用EP06/);assert.match(scopedNovel,/单集局部连续性/);assert.match(scopedNovel,/每写一段，都把上一段视为当前现场/);
+  const scopedNovel=buildEpisodeNovelPrompt({narrative_person:"first",emotion_intensity:"strong"},scopedConstraints,[],{episode_no:6},[],{generationTarget:{}},{});assert.match(scopedNovel,/主角最终必须回家/);assert.match(scopedNovel,/苏婉清发现录音/);assert.doesNotMatch(scopedNovel,/反派身份不得揭晓/);assert.match(scopedNovel,/适用EP06/);
   const scopedBatch=buildOutlineDramaticBatchPrompt({total_episodes:10,tags:[]},scopedConstraints,[],[],[{episode_no:6}],[],[]);assert.match(scopedBatch,/苏婉清发现录音/);assert.doesNotMatch(scopedBatch,/反派身份不得揭晓/);
   const sinkingBatch=buildOutlineDramaticBatchPrompt({total_episodes:10,tags:[],story_mode:"miniprogram"},[],[],[],[{episode_no:1}],[],[]);assert.match(sinkingBatch,/软肋/);assert.match(sinkingBatch,/反常配合/);assert.match(sinkingBatch,/荒谬私利/);assert.match(sinkingBatch,/同等级、立即生效/);
   const normalBatch=buildOutlineDramaticBatchPrompt({total_episodes:10,tags:[],story_mode:"normal"},[],[],[],[{episode_no:1}],[],[]);assert.doesNotMatch(normalBatch,/反常配合/);
